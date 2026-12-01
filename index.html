@@ -1,0 +1,127 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yard Food QR Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f3f5;
+      text-align: center;
+      padding: 15px;
+    }
+    h1 { font-size: 26px; }
+    #reader {
+      max-width: 450px;
+      margin: 20px auto;
+      background: white;
+    }
+    #result {
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      font-size: 21px;
+      font-weight: bold;
+      margin: 15px auto;
+      max-width: 450px;
+    }
+    .success { color: green; }
+    .error { color: red; }
+  </style>
+</head>
+
+<body>
+  <h1>Yard Food</h1>
+  <h3>QR Food Issuing</h3>
+
+  <div id="reader"></div>
+  <div id="result">Starting scanner...</div>
+
+  <script>
+    const API_URL =
+      "https://script.google.com/macros/s/AKfycbxtPj9op1abk8Qv9khPo_3hUmMSEzjkpL2PVnCll36Nbi7DcUrl9ePv1sTv7QCV6lbn/exec";
+
+    let scanner;
+    let processing = false;
+
+    function show(message, type = "") {
+      const box = document.getElementById("result");
+      box.textContent = message;
+      box.className = type;
+    }
+
+    function issueEmployee(code) {
+      const callback = "qrResponse_" + Date.now();
+
+      window[callback] = function(response) {
+        delete window[callback];
+        document.getElementById(callback)?.remove();
+
+        show(response.message,
+          response.success ? "success" : "error");
+
+        setTimeout(() => {
+          processing = false;
+          scanner.resume();
+          show("Ready for next employee");
+        }, 2500);
+      };
+
+      const script = document.createElement("script");
+      script.id = callback;
+      script.src = API_URL +
+        "?action=issue&employeeCode=" +
+        encodeURIComponent(code) +
+        "&callback=" + callback;
+
+      script.onerror = function() {
+        delete window[callback];
+        script.remove();
+        show("Connection error. Please try again.", "error");
+
+        setTimeout(() => {
+          processing = false;
+          scanner.resume();
+        }, 3000);
+      };
+
+      document.body.appendChild(script);
+    }
+
+    function onScanSuccess(decodedText) {
+      if (processing) return;
+
+      processing = true;
+      scanner.pause(true);
+      show("Checking employee...");
+
+      issueEmployee(decodedText);
+    }
+
+    async function startScanner() {
+      try {
+        scanner = new Html5Qrcode("reader");
+
+        await scanner.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 }
+          },
+          onScanSuccess
+        );
+
+        show("Camera ready. Scan employee QR.");
+      } catch (error) {
+        show("Camera error: " + error, "error");
+      }
+    }
+
+    startScanner();
+  </script>
+</body>
+</html>
