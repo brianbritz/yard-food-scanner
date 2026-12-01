@@ -1,226 +1,149 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <base target="_top">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yard Food QR Scanner</title>
   <script src="https://unpkg.com/html5-qrcode"></script>
 
   <style>
     body {
       font-family: Arial, sans-serif;
+      background: #f1f3f5;
       text-align: center;
-      background: #f2f4f7;
       padding: 15px;
     }
 
-    h2 { color: #222; }
-
-    input, button {
-      width: 90%;
-      max-width: 350px;
-      padding: 14px;
-      margin: 8px;
-      font-size: 18px;
-      box-sizing: border-box;
-      border-radius: 8px;
-    }
-
-    input { border: 1px solid #ccc; }
-
-    button {
-      background: #1769aa;
-      color: white;
-      border: none;
-      cursor: pointer;
-    }
+    h1 { font-size: 26px; }
 
     #reader {
-      width: 100%;
       max-width: 450px;
       margin: 20px auto;
       background: white;
     }
 
     #result {
-      font-size: 20px;
-      font-weight: bold;
+      background: white;
       padding: 20px;
       border-radius: 10px;
-      background: white;
-      margin-top: 20px;
+      font-size: 21px;
+      font-weight: bold;
+      margin: 15px auto;
+      max-width: 450px;
     }
 
     .success { color: green; }
     .error { color: red; }
-
-    #scannerSection { display: none; }
   </style>
 </head>
 
 <body>
+  <h1>Yard Food</h1>
+  <h3>QR Food Issuing</h3>
 
-  <h2>QR Food Issuing</h2>
-
-  <div id="loginSection">
-    <h3>Supervisor Login</h3>
-
-    <input
-      id="supervisorId"
-      type="text"
-      placeholder="Supervisor ID"
-      autocomplete="username"
-    >
-
-    <input
-      id="pin"
-      type="password"
-      placeholder="4-digit PIN"
-      inputmode="numeric"
-      maxlength="4"
-      autocomplete="current-password"
-    >
-
-    <button onclick="login()">LOGIN</button>
-
-    <div id="loginResult"></div>
-  </div>
-
-  <div id="scannerSection">
-    <h3 id="welcome"></h3>
-
-    <button onclick="logout()">LOG OUT</button>
-
-    <p>Scan employee QR code</p>
-
-    <div id="reader"></div>
-
-    <div id="result">Camera ready</div>
-  </div>
+  <div id="reader"></div>
+  <div id="result">Starting scanner...</div>
 
   <script>
+    const API_URL =
+      "https://script.google.com/macros/s/AKfycbxtPj9op1abk8Qv9khPo_3hUmMSEzjkpL2PVnCll36Nbi7DcUrl9ePv1sTv7QCV6lbn/exec";
+
     let scanner;
     let processing = false;
-    let sessionToken = null;
-    let scannerStarted = false;
 
-    function login() {
-      const id = document.getElementById("supervisorId")
-        .value.trim();
-
-      const pin = document.getElementById("pin").value.trim();
-
-      const message = document.getElementById("loginResult");
-
-      if (!id || !pin) {
-        message.textContent = "Enter your supervisor ID and PIN.";
-        return;
-      }
-
-      message.textContent = "Checking login...";
-
-      google.script.run
-        .withSuccessHandler(function(response) {
-          if (!response.success) {
-            message.textContent = response.message;
-            return;
-          }
-
-          sessionToken = response.token;
-
-          document.getElementById("loginSection").style.display = "none";
-          document.getElementById("scannerSection").style.display = "block";
-
-          document.getElementById("welcome").textContent =
-            "Welcome, " + response.name;
-
-          startScanner();
-        })
-        .withFailureHandler(function(error) {
-          message.textContent = "Login error: " + error.message;
-        })
-        .loginSupervisor(id, pin);
+    function show(message, type = "") {
+      const box = document.getElementById("result");
+      box.textContent = message;
+      box.className = type;
     }
 
-    function showResult(message, type) {
-      const result = document.getElementById("result");
-      result.textContent = message;
-      result.className = type;
+    function issueEmployee(code) {
+      const callback = "qrResponse_" + Date.now();
+
+      const timeout = setTimeout(() => {
+        delete window[callback];
+        document.getElementById(callback)?.remove();
+
+        show("Connection timed out. Check internet.", "error");
+
+        processing = false;
+        scanner.resume();
+      }, 15000);
+
+      window[callback] = function(response) {
+        clearTimeout(timeout);
+        delete window[callback];
+        document.getElementById(callback)?.remove();
+
+        show(
+          response.message,
+          response.success ? "success" : "error"
+        );
+
+        setTimeout(() => {
+          processing = false;
+          scanner.resume();
+          show("Ready for next employee");
+        }, 2500);
+      };
+
+      const script = document.createElement("script");
+
+      script.id = callback;
+
+      script.src = API_URL +
+        "?action=issue&employeeCode=" +
+        encodeURIComponent(code) +
+        "&callback=" + callback +
+        "&t=" + Date.now();
+
+      script.onerror = function() {
+        clearTimeout(timeout);
+        delete window[callback];
+        script.remove();
+
+        show("Connection error. Please try again.", "error");
+
+        processing = false;
+        scanner.resume();
+      };
+
+      document.body.appendChild(script);
     }
 
     function onScanSuccess(decodedText) {
-      if (processing || !sessionToken) return;
+      if (processing) return;
 
       processing = true;
-      showResult("Processing...", "");
-
       scanner.pause(true);
 
-      google.script.run
-        .withSuccessHandler(function(response) {
+      show("Checking employee...");
 
-          if (response.message &&
-              response.message.indexOf("Session expired") !== -1) {
-            showResult(response.message, "error");
-            setTimeout(logout, 2000);
-            return;
-          }
-
-          showResult(
-            response.message,
-            response.success ? "success" : "error"
-          );
-
-          setTimeout(function() {
-            processing = false;
-            scanner.resume();
-            showResult("Ready for next employee", "");
-          }, 2000);
-
-        })
-        .withFailureHandler(function(error) {
-          showResult("Error: " + error.message, "error");
-
-          setTimeout(function() {
-            processing = false;
-            scanner.resume();
-          }, 3000);
-        })
-        .issueFood(decodedText, sessionToken);
+      issueEmployee(decodedText);
     }
 
-    function startScanner() {
-      scanner = new Html5Qrcode("reader");
+    async function startScanner() {
+      try {
+        scanner = new Html5Qrcode("reader");
 
-      scanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        onScanSuccess
-      ).then(function() {
-        scannerStarted = true;
-      }).catch(function(error) {
-        showResult("Camera error: " + error, "error");
-      });
-    }
+        await scanner.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 }
+          },
+          onScanSuccess
+        );
 
-    function logout() {
-      sessionToken = null;
-      processing = false;
+        show("Camera ready. Scan employee QR.");
 
-      if (scanner && scannerStarted) {
-        scanner.stop().catch(function() {});
+      } catch (error) {
+        show("Camera error: " + error, "error");
       }
-
-      scannerStarted = false;
-
-      document.getElementById("scannerSection").style.display = "none";
-      document.getElementById("loginSection").style.display = "block";
-
-      document.getElementById("pin").value = "";
-      document.getElementById("loginResult").textContent =
-        "Logged out successfully.";
     }
-  </script>
 
+    startScanner();
+  </script>
 </body>
 </html>
